@@ -13,8 +13,8 @@ Scout reads a support ticket, finds the customer and their orders, and decides w
 > - **Agent with real tools:** looks up customers by email and reads their orders straight from Postgres.
 > - **Human in the loop:** refunds over the limit (€200 by default) need a recorded approval before money moves.
 > - **Refunds can't run twice:** an order is refunded once. The order row is locked during a refund, and the database rejects a second refund for the same approval.
-> - **Resumable:** LangGraph checkpoints keep each ticket's conversation state, so a ticket waiting on approval can continue where it stopped.
-> - **Auditable:** each graph node writes an event to `agent_events`, tied to its ticket.
+> - **Resumable:** LangGraph checkpoints, stored in Postgres, keep each ticket's conversation state, so a ticket waiting on approval can continue where it stopped.
+> - **Auditable:** each graph node writes an event to the `agent_events` table in Postgres, tied to its ticket.
 
 <div align="center">
 
@@ -27,7 +27,6 @@ Scout reads a support ticket, finds the customer and their orders, and decides w
 [![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.1_async-D71F00?logo=sqlalchemy&logoColor=white)](https://www.sqlalchemy.org/)
 [![Alembic](https://img.shields.io/badge/Alembic-1.20-6BA81E)](https://alembic.sqlalchemy.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-psycopg_3-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![SQLite](https://img.shields.io/badge/Checkpoints-SQLite-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![pytest](https://img.shields.io/badge/pytest-9.2-0A9EDC?logo=pytest&logoColor=white)](https://docs.pytest.org/)
 
 [Overview](#overview)  ·  [Architecture](#architecture)  ·  [Design](#design)  ·  [Running it](#running-it)  ·  [Agent tools](#agent-tools)  ·  [Data model](#data-model)  ·  [Project layout](#project-layout)  ·  [Roadmap](#roadmap)  ·  [Known flaws](#known-flaws)
@@ -49,21 +48,21 @@ Scout won't refund money on the LLM's say-so alone. A refund needs an `approvals
 ```mermaid
 flowchart LR
     T[Ticket] --> A[Agent<br/>LangGraph + Replicate LLM]
-    A -- tools --> DB[(PostgreSQL<br/>customers · orders · tickets)]
+    A -- tools --> DB[(PostgreSQL<br/>customers · orders · tickets<br/>approvals · refunds · agent_events<br/>LangGraph checkpoints)]
     A -- refund request --> AP{Over limit?}
     AP -- no --> R[execute_refund node]
     AP -- yes --> H[Human approval] --> R
     R --> DB
-    A -. state .-> CP[(PostgreSQL<br/>LangGraph checkpoints)]
-    A -. per-node events .-> EV[(agent_events)]
+    A -. checkpoints .-> DB
+    A -. per-node events .-> DB
 ```
 
 | Layer | Choice | Why |
 |---|---|---|
 | Agent runtime | LangGraph | Graph of nodes with checkpoints, so it can pause for approval and resume later |
 | LLM | Any model on Replicate (`LLM_MODEL`) | Swap models by changing one env var |
-| Business data | PostgreSQL via async SQLAlchemy + psycopg 3 | Row locks and unique constraints keep refunds correct |
-| Agent state | SQLite checkpointer | Conversation state stays separate from business data |
+| Business data + audit log | PostgreSQL via async SQLAlchemy + psycopg 3 | Row locks and unique constraints keep refunds correct; `agent_events` lives next to the tickets it describes |
+| Agent state | LangGraph Postgres checkpointer | One database to run and back up; a ticket's `thread_id` matches its checkpoints in the same database |
 | Migrations | Alembic | Schema changes are versioned and reviewable |
 | Config | pydantic-settings | Typed settings read from `.env`, so a missing value fails at startup |
 
@@ -109,7 +108,7 @@ python -m scripts.try_tools # call the agent tools against the seeded data
 | `REPLICATE_API_KEY` | yes | Replicate API token |
 | `LLM_MODEL` | yes | Replicate model identifier, e.g. `owner/model-name` |
 | `DATABASE_URL` | yes | Postgres connection string, used by the app and by Alembic |
-| `CHECKPOINT_DB` | yes | SQLite file for LangGraph checkpoints, e.g. `checkpoints.db` |
+| `CHECKPOINT_DB` | yes, for now | Left over from the SQLite checkpointer. `app/config.py` still requires it. It goes away once checkpoints move to Postgres |
 | `REFUND_LIMIT_EUR` | no | Highest refund, in whole euros, allowed without approval. Default `200` |
 
 ### Seed data
@@ -171,6 +170,7 @@ Scout/
 - [x] Data model, migrations, seed data
 - [x] Read-only agent tools: `get_customer`, `list_orders`, `get_order`
 - [x] `issue_refund` that can't refund the same order twice
+- [ ] Move LangGraph checkpoints from SQLite to Postgres (`langgraph-checkpoint-postgres`)
 - [ ] LangGraph ticket graph: classify → gather → decide → reply
 - [ ] Approval interrupt for refunds over `REFUND_LIMIT_EUR`, then resume
 - [ ] `agent_events` written by every node
