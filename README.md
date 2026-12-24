@@ -54,7 +54,7 @@ flowchart LR
     AP -- no --> R[execute_refund node]
     AP -- yes --> H[Human approval] --> R
     R --> DB
-    A -. state .-> CP[(SQLite<br/>LangGraph checkpoints)]
+    A -. state .-> CP[(PostgreSQL<br/>LangGraph checkpoints)]
     A -. per-node events .-> EV[(agent_events)]
 ```
 
