@@ -36,4 +36,12 @@ async def get_customer(email: str) -> dict:
             }
         else:
             return {"found": "False"}
-        
+
+@tool
+async def list_orders(customer_id: int) -> list[dict]:
+    """List all orders for a given customer ID."""
+    async with SessionLocal() as db:
+        stmt = select(Orders).where(Orders.customer_id == customer_id)
+        result = await db.execute(stmt)
+        orders = result.scalars().all()
+        return [_order_dict(order) for order in orders]
