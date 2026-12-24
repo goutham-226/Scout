@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     llm_model:str
     database_url: str
     checkpoint_db: str
-    refund_limit_rupee: int = 500
+    refund_limit_eur: int = 200
 
 @lru_cache()
 def get_settings() -> Settings:

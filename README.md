@@ -11,7 +11,7 @@ Scout reads a support ticket, finds the customer and their orders, and decides w
 > **At a glance**
 >
 > - **Agent with real tools:** looks up customers by email and reads their orders straight from Postgres.
-> - **Human in the loop:** refunds over the limit (₹500 by default) need a recorded approval before money moves.
+> - **Human in the loop:** refunds over the limit (€200 by default) need a recorded approval before money moves.
 > - **Refunds can't run twice:** an order is refunded once. The order row is locked during a refund, and the database rejects a second refund for the same approval.
 > - **Resumable:** LangGraph checkpoints keep each ticket's conversation state, so a ticket waiting on approval can continue where it stopped.
 > - **Auditable:** each graph node writes an event to `agent_events`, tied to its ticket.
@@ -110,7 +110,7 @@ python -m scripts.try_tools # call the agent tools against the seeded data
 | `LLM_MODEL` | yes | Replicate model identifier, e.g. `owner/model-name` |
 | `DATABASE_URL` | yes | Postgres connection string, used by the app and by Alembic |
 | `CHECKPOINT_DB` | yes | SQLite file for LangGraph checkpoints, e.g. `checkpoints.db` |
-| `REFUND_LIMIT_RUPEE` | no | Highest refund allowed without approval. Default `500` |
+| `REFUND_LIMIT_EUR` | no | Highest refund, in whole euros, allowed without approval. Default `200` |
 
 ### Seed data
 
@@ -172,7 +172,7 @@ Scout/
 - [x] Read-only agent tools: `get_customer`, `list_orders`, `get_order`
 - [x] `issue_refund` that can't refund the same order twice
 - [ ] LangGraph ticket graph: classify → gather → decide → reply
-- [ ] Approval interrupt for refunds over `REFUND_LIMIT_RUPEE`, then resume
+- [ ] Approval interrupt for refunds over `REFUND_LIMIT_EUR`, then resume
 - [ ] `agent_events` written by every node
 - [ ] FastAPI endpoints for tickets and approvals
 - [ ] Tests with pytest
@@ -180,7 +180,6 @@ Scout/
 
 ## Known flaws
 
-- **Currency mismatch.** The refund limit is in rupees, but order amounts are in cents and the demo data looks European. The code needs one currency, used everywhere.
 - **`found` is a string.** Tools return `"True"` / `"False"` instead of booleans. This works for the LLM, but it's awkward for any code that reads the result.
 - **Mismatched return keys.** `issue_refund` returns `already_refunded` on one path and `already_done` on another.
 - **Duplicate check before the lock.** The check for an existing refund runs before the order row is locked. The unique constraint on `approval_id` covers races on the same approval, but not two different approvals for one order.
