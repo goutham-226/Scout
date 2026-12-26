@@ -23,7 +23,8 @@ def get_llm() -> Replicate:
         model_kwargs={"temperature": 0.01, "max_tokens": 800},
     )
 
-def extract_json(text: str) -> str:
+
+def _extract_json(text: str) -> str:
     """
     Parse json
     """
@@ -44,3 +45,34 @@ def extract_json(text: str) -> str:
             break
 
     return ret_str
+
+
+async def ask_structured(
+        schema: type[BaseModel],
+        instructions: str,
+        user_input: str,
+        retries: int,                 
+    ) -> BaseModel:
+
+    """
+    format user input into given schema.
+    """
+
+    parser = PydanticOutputParser(pydantic_object=schema)
+    prompt = (
+        f"{instructions}\n\n{parser.get_format_instructions()}\n\n"
+        "Reply with the JSON object only. No explanation, no markdown.\n\n"
+        f"{user_input}"
+    )
+
+    error: Exception | None = None
+
+    for _ in range(retries):
+        text = await get_llm().ainvoke(prompt)
+
+        try:
+            return parser.parse(_extract_json(text))
+        except OutputParserException as exc:
+            error = exc
+
+    raise error
